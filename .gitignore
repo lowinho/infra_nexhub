@@ -1,0 +1,31 @@
+# secrets — NUNCA versionar
+.env.prod
+.env.staging
+.env.*.local
+backups/
+
+# OS
+.DS_Store
+Thumbs.db
+```
+
+O que **sobe** para o GitHub:
+```
+infra/
+  docker/
+    docker-compose.prod.yml     ✅
+    docker-compose.staging.yml  ✅
+  scripts/
+    deploy.sh                   ✅
+    backup-mongo.sh             ✅
+  .env.prod.example             ✅  ← template sem valores reais
+  .gitignore                    ✅
+  Makefile                      ✅
+  README.md                     ✅
+```
+
+O que **nunca sobe**:
+```
+  .env.prod                     ❌  senha do banco, JWT secret
+  .env.staging                  ❌
+  backups/                      ❌

@@ -1,0 +1,105 @@
+version: "3.9"
+
+services:
+
+  mongo:
+    image: mongo:7.0
+    container_name: prod_mongo
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+      MONGO_INITDB_DATABASE:      ${MONGO_DB}
+    volumes:
+      - mongo_prod_data:/data/db
+    networks:
+      - prod_network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+      target: production
+    container_name: prod_backend
+    restart: always
+    environment:
+      NODE_ENV:            production
+      PORT:                3333
+      MONGO_URI:           mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/${MONGO_DB}?authSource=admin
+      JWT_SECRET:          ${JWT_SECRET}
+      JWT_EXPIRES_IN:      ${JWT_EXPIRES_IN:-7d}
+      JOURNEY_SERVICE_URL: http://journey-service:7000/api
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - prod_network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3333/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  journey-service:
+    build:
+      context: ../../sighraJourneyService
+      dockerfile: Dockerfile
+      target: production
+    container_name: prod_journey_service
+    restart: always
+    environment:
+      NODE_ENV:    production
+      PORT:        7000
+      MONGODB_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/${MONGO_DB}?authSource=admin
+      USE_MOCK:    ${USE_MOCK:-false}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - prod_network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:7000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      target: runner
+    container_name: prod_frontend
+    restart: always
+    environment:
+      NODE_ENV:              production
+      NEXT_PUBLIC_API_URL:   http://backend:3333
+      NEXT_TELEMETRY_DISABLED: 1
+    ports:
+      - "80:3000"
+    depends_on:
+      - backend
+    networks:
+      - prod_network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  mongo_prod_data:
+    driver: local
+
+networks:
+  prod_network:
+    driver: bridge
+    name: infra_prod_network

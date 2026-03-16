@@ -1,0 +1,87 @@
+version: "3.9"
+
+services:
+
+  mongo:
+    image: mongo:7.0
+    container_name: staging_mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+      MONGO_INITDB_DATABASE:      ${MONGO_DB}
+    volumes:
+      - mongo_staging_data:/data/db
+    networks:
+      - staging_network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+      target: production
+    container_name: staging_backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV:            staging
+      PORT:                3333
+      MONGO_URI:           mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/${MONGO_DB}?authSource=admin
+      JWT_SECRET:          ${JWT_SECRET}
+      JWT_EXPIRES_IN:      ${JWT_EXPIRES_IN:-7d}
+      JOURNEY_SERVICE_URL: http://journey-service:7000/api
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - staging_network
+
+  journey-service:
+    build:
+      context: ../../sighraJourneyService
+      dockerfile: Dockerfile
+      target: production
+    container_name: staging_journey_service
+    restart: unless-stopped
+    environment:
+      NODE_ENV:    staging
+      PORT:        7000
+      MONGODB_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/${MONGO_DB}?authSource=admin
+      USE_MOCK:    ${USE_MOCK:-true}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - staging_network
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      target: runner
+    container_name: staging_frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV:                production
+      NEXT_PUBLIC_API_URL:     http://backend:3333
+      NEXT_TELEMETRY_DISABLED: 1
+    ports:
+      - "8080:3000"
+    depends_on:
+      - backend
+    networks:
+      - staging_network
+
+volumes:
+  mongo_staging_data:
+    driver: local
+
+networks:
+  staging_network:
+    driver: bridge
+    name: infra_staging_network
